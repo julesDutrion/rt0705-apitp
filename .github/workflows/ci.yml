@@ -12,6 +12,14 @@ jobs:
   tests:
     runs-on: ubuntu-latest
 
+    env:
+      MONGO_USERNAME: test
+      MONGO_PASSWORD: test
+      MONGO_HOST: localhost
+      MONGO_PORT: 27017
+      MONGO_DATABASE: test_db
+      MONGO_AUTH_SOURCE: admin
+      
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
