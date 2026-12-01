@@ -1,4 +1,5 @@
-name: API CI
+
+name: API CI/CD
 
 on:
   push:
@@ -7,6 +8,10 @@ on:
   pull_request:
     branches:
       - '**'
+
+permissions:
+  contents: read
+  packages: write
 
 jobs:
   tests:
@@ -19,7 +24,7 @@ jobs:
       MONGO_PORT: 27017
       MONGO_DATABASE: test_db
       MONGO_AUTH_SOURCE: admin
-      
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -31,3 +36,27 @@ jobs:
 
       - name: Run tests
         run: ./run_tests.sh
+
+  build-and-push:
+    needs: tests
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./app
+          file: ./app/Dockerfile
+          push: true
+          tags: ghcr.io/julesdutrion/rt0705-apitp:${{ github.sha }}
