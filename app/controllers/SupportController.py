@@ -1,20 +1,8 @@
-from typing import Any
-
 from flask import Blueprint, jsonify, request
 
-from ..Exceptions import InvalidRequestError
-from ..models import SupportDTO
 from ..services import SupportService
-
-
-def _toSupportDTO(data: Any) -> SupportDTO:
-    if not isinstance(data, dict):
-        raise InvalidRequestError("Invalid JSON body")
-    try:
-        return SupportDTO.fromDictWithoutId(data)
-    except (KeyError, TypeError, ValueError) as error:
-        raise InvalidRequestError(f"Invalid or missing field: {error}")
-
+from ..decorators import requireRole
+from ..models import UserRole
 
 def createSupportBlueprint(supportService: SupportService) -> Blueprint:
     blueprint = Blueprint("supports", __name__, url_prefix="/supports")
@@ -26,6 +14,7 @@ def createSupportBlueprint(supportService: SupportService) -> Blueprint:
         ---
         tags:
           - Supports
+        security: []
         responses:
           200:
             description: Liste des supports.
@@ -35,7 +24,7 @@ def createSupportBlueprint(supportService: SupportService) -> Blueprint:
                 $ref: '#/definitions/Support'
         """
         supports = supportService.getAllSupports()
-        return jsonify([support.toDict() for support in supports]), 200
+        return jsonify(supportService.toPublicDicts(supports)), 200
 
     @blueprint.get("/film/<string:idFilm>")
     def getSupportsByFilm(idFilm: str):
@@ -44,6 +33,7 @@ def createSupportBlueprint(supportService: SupportService) -> Blueprint:
         ---
         tags:
           - Supports
+        security: []
         parameters:
           - name: idFilm
             in: path
@@ -62,7 +52,7 @@ def createSupportBlueprint(supportService: SupportService) -> Blueprint:
               $ref: '#/definitions/Error'
         """
         supports = supportService.getSupportsByFilmId(idFilm)
-        return jsonify([support.toDict() for support in supports]), 200
+        return jsonify(supportService.toPublicDicts(supports)), 200
 
     @blueprint.get("/<int:idSupport>")
     def getSupport(idSupport: int):
@@ -71,6 +61,7 @@ def createSupportBlueprint(supportService: SupportService) -> Blueprint:
         ---
         tags:
           - Supports
+        security: []
         parameters:
           - name: idSupport
             in: path
@@ -87,9 +78,10 @@ def createSupportBlueprint(supportService: SupportService) -> Blueprint:
               $ref: '#/definitions/Error'
         """
         support = supportService.getSupportById(idSupport)
-        return jsonify(support.toDict()), 200
+        return jsonify(supportService.toPublicDict(support)), 200
 
     @blueprint.post("")
+    @requireRole(UserRole.ADMIN,UserRole.MANAGER)
     def createSupport():
         """
         Créer un support associé à un film et à un type.
@@ -123,12 +115,11 @@ def createSupportBlueprint(supportService: SupportService) -> Blueprint:
             schema:
               $ref: '#/definitions/Error'
         """
-        support = supportService.createSupport(
-            _toSupportDTO(request.get_json(silent=True))
-        )
-        return jsonify(support.toDict()), 201
+        support = supportService.createSupport(request.get_json(silent=True))
+        return jsonify(supportService.toPublicDict(support)), 201
 
     @blueprint.put("/<int:idSupport>")
+    @requireRole(UserRole.ADMIN,UserRole.MANAGER)
     def updateSupport(idSupport: int):
         """
         Modifier un support existant.
@@ -165,21 +156,13 @@ def createSupportBlueprint(supportService: SupportService) -> Blueprint:
             schema:
               $ref: '#/definitions/Error'
         """
-        data = request.get_json(silent=True)
-        if (
-            isinstance(data, dict)
-            and "idSupport" in data
-            and data["idSupport"] != idSupport
-        ):
-            raise InvalidRequestError(
-                "idSupport in the URL and in the body must match"
-            )
-        support = _toSupportDTO(data)
-        support.idSupport = idSupport
-        updated = supportService.updateSupport(support)
-        return jsonify(updated.toDict()), 200
+        updated = supportService.updateSupport(
+            idSupport, request.get_json(silent=True)
+        )
+        return jsonify(supportService.toPublicDict(updated)), 200
 
     @blueprint.delete("/<int:idSupport>")
+    @requireRole(UserRole.ADMIN,UserRole.MANAGER)
     def deleteSupport(idSupport: int):
         """
         Supprimer un support.

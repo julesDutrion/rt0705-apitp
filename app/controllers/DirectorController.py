@@ -1,20 +1,8 @@
-from typing import Any
-
 from flask import Blueprint, jsonify, request
 
-from ..Exceptions import InvalidRequestError
-from ..models import DirectorDTO
 from ..services import DirectorService
-
-
-def _toDirectorDTO(data: Any) -> DirectorDTO:
-    if not isinstance(data, dict):
-        raise InvalidRequestError("Invalid JSON body")
-    try:
-        return DirectorDTO.fromDictWithoutId(data)
-    except (KeyError, TypeError, ValueError) as error:
-        raise InvalidRequestError(f"Invalid or missing field: {error}")
-
+from ..decorators import requireRole
+from ..models import UserRole
 
 def createDirectorBlueprint(directorService: DirectorService) -> Blueprint:
     blueprint = Blueprint("directors", __name__, url_prefix="/directors")
@@ -26,6 +14,7 @@ def createDirectorBlueprint(directorService: DirectorService) -> Blueprint:
         ---
         tags:
           - Directors
+        security: []
         parameters:
           - name: name
             in: query
@@ -56,6 +45,7 @@ def createDirectorBlueprint(directorService: DirectorService) -> Blueprint:
         ---
         tags:
           - Directors
+        security: []
         parameters:
           - name: idDirector
             in: path
@@ -76,6 +66,7 @@ def createDirectorBlueprint(directorService: DirectorService) -> Blueprint:
         return jsonify(director.toDict()), 200
 
     @blueprint.post("")
+    @requireRole(UserRole.ADMIN,UserRole.MANAGER)
     def createDirector():
         """
         Créer un réalisateur.
@@ -104,12 +95,11 @@ def createDirectorBlueprint(directorService: DirectorService) -> Blueprint:
             schema:
               $ref: '#/definitions/Error'
         """
-        director = directorService.createDirector(
-            _toDirectorDTO(request.get_json(silent=True))
-        )
+        director = directorService.createDirector(request.get_json(silent=True))
         return jsonify(director.toDict()), 201
 
     @blueprint.put("/<int:idDirector>")
+    @requireRole(UserRole.ADMIN,UserRole.MANAGER)
     def updateDirector(idDirector: int):
         """
         Remplacer un réalisateur existant.
@@ -143,15 +133,13 @@ def createDirectorBlueprint(directorService: DirectorService) -> Blueprint:
             schema:
               $ref: '#/definitions/Error'
         """
-        data = request.get_json(silent=True)
-        if isinstance(data, dict) and "idDirector" in data and data["idDirector"] != idDirector:
-            raise InvalidRequestError("idDirector in the URL and in the body must match")
-        director = _toDirectorDTO(data)
-        director.idDirector = idDirector
-        updatedDirector = directorService.updateDirector(director)
+        updatedDirector = directorService.updateDirector(
+            idDirector, request.get_json(silent=True)
+        )
         return jsonify(updatedDirector.toDict()), 200
 
     @blueprint.delete("/<int:idDirector>")
+    @requireRole(UserRole.ADMIN,UserRole.MANAGER)
     def deleteDirector(idDirector: int):
         """
         Supprimer un réalisateur.

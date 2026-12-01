@@ -1,20 +1,8 @@
-from typing import Any
-
 from flask import Blueprint, jsonify, request
 
-from ..Exceptions import InvalidRequestError
-from ..models import SupportTypeDTO
 from ..services import SupportTypeService
-
-
-def _toSupportTypeDTO(data: Any) -> SupportTypeDTO:
-    if not isinstance(data, dict):
-        raise InvalidRequestError("Invalid JSON body")
-    try:
-        return SupportTypeDTO.fromDictWithoutId(data)
-    except (KeyError, TypeError, ValueError) as error:
-        raise InvalidRequestError(f"Invalid or missing field: {error}")
-
+from ..decorators import requireRole
+from ..models import UserRole
 
 def createSupportTypeBlueprint(
     supportTypeService: SupportTypeService,
@@ -30,6 +18,7 @@ def createSupportTypeBlueprint(
         ---
         tags:
           - Types de supports
+        security: []
         responses:
           200:
             description: Liste des types de supports.
@@ -48,6 +37,7 @@ def createSupportTypeBlueprint(
         ---
         tags:
           - Types de supports
+        security: []
         parameters:
           - name: idSupportType
             in: path
@@ -67,6 +57,7 @@ def createSupportTypeBlueprint(
         return jsonify(supportType.toDict()), 200
 
     @blueprint.post("")
+    @requireRole(UserRole.ADMIN,UserRole.MANAGER)
     def createSupportType():
         """
         Créer un type de support.
@@ -96,11 +87,12 @@ def createSupportTypeBlueprint(
               $ref: '#/definitions/Error'
         """
         supportType = supportTypeService.createSupportType(
-            _toSupportTypeDTO(request.get_json(silent=True))
+            request.get_json(silent=True)
         )
         return jsonify(supportType.toDict()), 201
 
     @blueprint.put("/<int:idSupportType>")
+    @requireRole(UserRole.ADMIN,UserRole.MANAGER)
     def updateSupportType(idSupportType: int):
         """
         Modifier un type de support.
@@ -137,21 +129,13 @@ def createSupportTypeBlueprint(
             schema:
               $ref: '#/definitions/Error'
         """
-        data = request.get_json(silent=True)
-        if (
-            isinstance(data, dict)
-            and "idSupportType" in data
-            and data["idSupportType"] != idSupportType
-        ):
-            raise InvalidRequestError(
-                "idSupportType in the URL and in the body must match"
-            )
-        supportType = _toSupportTypeDTO(data)
-        supportType.idSupportType = idSupportType
-        updated = supportTypeService.updateSupportType(supportType)
+        updated = supportTypeService.updateSupportType(
+            idSupportType, request.get_json(silent=True)
+        )
         return jsonify(updated.toDict()), 200
 
     @blueprint.delete("/<int:idSupportType>")
+    @requireRole(UserRole.ADMIN,UserRole.MANAGER)
     def deleteSupportType(idSupportType: int):
         """
         Supprimer un type de support non utilisé.

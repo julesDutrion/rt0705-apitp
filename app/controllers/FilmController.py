@@ -1,23 +1,16 @@
-from typing import Any, List
+from typing import List, Optional
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, g, jsonify, request
 from werkzeug.datastructures import MultiDict
 
-from ..Exceptions import InvalidRequestError
 from ..models import FilmDTO
 from ..services import FilmService
+from ..decorators import optionalAuth, requireRole
+from ..models import UserRole
 
-
-def _toFilmDTO(data: Any) -> FilmDTO:
-    if not isinstance(data, dict):
-        raise InvalidRequestError("Invalid JSON body")
-    try:
-        return FilmDTO.fromDictWithoutId(data)
-    except (KeyError, TypeError, ValueError) as e:
-        raise InvalidRequestError(f"Invalid or missing field: {e}")
-
-
-def _findFilms(filmService: FilmService, args: MultiDict) -> List[FilmDTO]:
+def _findFilms(
+    filmService: FilmService, args: MultiDict, idUser: Optional[int] = None
+) -> List[FilmDTO]:
     filters = {
         "title": args.get("title"),
         "genre": args.get("genre", type=int),
@@ -27,19 +20,23 @@ def _findFilms(filmService: FilmService, args: MultiDict) -> List[FilmDTO]:
         "supportType": args.get("supportType", type=int),
     }
 
-    return filmService.searchFilms(filters)
+    return filmService.searchFilms(filters, idUser)
 
 
 def createFilmBlueprint(filmService: FilmService) -> Blueprint:
     blueprint = Blueprint("films", __name__, url_prefix="/films")
 
     @blueprint.get("")
+    @optionalAuth
     def getFilms():
         """
         Rechercher les films selon un ou plusieurs critères.
         ---
         tags:
           - Films
+        security:
+          - Bearer: []
+          - {}
         parameters:
           - name: title
             in: query
@@ -78,17 +75,31 @@ def createFilmBlueprint(filmService: FilmService) -> Blueprint:
               type: array
               items:
                 $ref: '#/definitions/Film'
+          401:
+            description: Jeton fourni invalide ou expiré.
+            schema:
+              $ref: '#/definitions/Error'
+          422:
+            description: Les informations du compte authentifié sont invalides.
+            schema:
+              $ref: '#/definitions/Error'
         """
-        films = _findFilms(filmService, request.args)
+        currentUser = g.currentUser
+        idUser = currentUser.idUser if currentUser is not None else None
+        films = _findFilms(filmService, request.args, idUser)
         return jsonify([film.toDict() for film in films]), 200
 
     @blueprint.get("/<string:idFilm>")
+    @optionalAuth
     def getFilm(idFilm: str):
         """
         Récupérer un film par son identifiant.
         ---
         tags:
           - Films
+        security:
+          - Bearer: []
+          - {}
         parameters:
           - name: idFilm
             in: path
@@ -104,11 +115,22 @@ def createFilmBlueprint(filmService: FilmService) -> Blueprint:
             description: Film introuvable ou non accessible.
             schema:
               $ref: '#/definitions/Error'
+          401:
+            description: Jeton fourni invalide ou expiré.
+            schema:
+              $ref: '#/definitions/Error'
+          422:
+            description: Les informations du compte authentifié sont invalides.
+            schema:
+              $ref: '#/definitions/Error'
         """
-        film = filmService.getFilmById(idFilm)
+        currentUser = g.currentUser
+        idUser = currentUser.idUser if currentUser is not None else None
+        film = filmService.getFilmById(idFilm, idUser)
         return jsonify(film.toDict()), 200
 
     @blueprint.post("")
+    @requireRole(UserRole.ADMIN,UserRole.MANAGER)
     def createFilm():
         """
         Ajouter un film.
@@ -141,10 +163,11 @@ def createFilmBlueprint(filmService: FilmService) -> Blueprint:
             schema:
               $ref: '#/definitions/Error'
         """
-        film = filmService.createFilm(_toFilmDTO(request.get_json(silent=True)))
+        film = filmService.createFilm(request.get_json(silent=True))
         return jsonify(film.toDict()), 201
 
     @blueprint.put("/<string:idFilm>")
+    @requireRole(UserRole.ADMIN,UserRole.MANAGER)
     def updateFilm(idFilm: str):
         """
         Modifier un film existant.
@@ -182,16 +205,15 @@ def createFilmBlueprint(filmService: FilmService) -> Blueprint:
             schema:
               $ref: '#/definitions/Error'
         """
-        data = request.get_json(silent=True)
-        if isinstance(data, dict) and "idFilm" in data and data["idFilm"] != idFilm:
-            raise InvalidRequestError("idFilm in the URL and in the body must match")
-        film = _toFilmDTO(data)
-        film.idFilm = idFilm
-        updatedFilm = filmService.updateFilm(film)
+        updatedFilm = filmService.updateFilm(
+            idFilm, request.get_json(silent=True)
+        )
         return jsonify(updatedFilm.toDict()), 200
 
     @blueprint.delete("/<string:idFilm>")
+    @requireRole(UserRole.ADMIN,UserRole.MANAGER)
     def deleteFilm(idFilm: str):
+      
         """
         Supprimer un film.
         ---

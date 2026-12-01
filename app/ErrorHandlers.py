@@ -5,17 +5,32 @@ from werkzeug.exceptions import HTTPException
 
 from .Exceptions import (
     AlreadyExistsError,
+    AuthenticationError,
     ConflictError,
     InvalidReferenceError,
     InvalidRequestError,
     NotFoundError,
+    UserInputError
 )
 
 
 def registerErrorHandlers(app: Flask) -> None:
+    """
+    Méthode qui associe les exceptions de l'API à leurs réponses HTTP.
+
+    :param app: Application Flask à configurer.
+    """
     # --- Exceptions métier ------------------------------------------------
     @app.errorhandler(InvalidRequestError)
     def handleInvalidRequest(error: InvalidRequestError):
+        return jsonify({"error": str(error)}), 400
+
+    @app.errorhandler(AuthenticationError)
+    def handleAuthenticationError(error: AuthenticationError):
+        return jsonify({"error": str(error)}), 401
+
+    @app.errorhandler(UserInputError)
+    def handleUserInputError(error: UserInputError):
         return jsonify({"error": str(error)}), 400
 
     @app.errorhandler(NotFoundError)

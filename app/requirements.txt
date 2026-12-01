@@ -2,3 +2,5 @@ Flask>=2
 pymongo
 python-dotenv
 flasgger
+bcrypt
+PyJWT

@@ -1,20 +1,8 @@
-from typing import Any
-
 from flask import Blueprint, jsonify, request
 
-from ..Exceptions import InvalidRequestError
-from ..models import LanguageDTO
 from ..services import LanguageService
-
-
-def _toLanguageDTO(data: Any) -> LanguageDTO:
-    if not isinstance(data, dict):
-        raise InvalidRequestError("Invalid JSON body")
-    try:
-        return LanguageDTO.fromDictWithoutId(data)
-    except (KeyError, TypeError, ValueError) as error:
-        raise InvalidRequestError(f"Invalid or missing field: {error}")
-
+from ..decorators import requireRole
+from ..models import UserRole
 
 def createLanguageBlueprint(languageService: LanguageService) -> Blueprint:
     blueprint = Blueprint("languages", __name__, url_prefix="/languages")
@@ -26,6 +14,7 @@ def createLanguageBlueprint(languageService: LanguageService) -> Blueprint:
         ---
         tags:
           - Languages
+        security: []
         parameters:
           - name: name
             in: query
@@ -56,6 +45,7 @@ def createLanguageBlueprint(languageService: LanguageService) -> Blueprint:
         ---
         tags:
           - Languages
+        security: []
         parameters:
           - name: idLanguage
             in: path
@@ -82,6 +72,7 @@ def createLanguageBlueprint(languageService: LanguageService) -> Blueprint:
         ---
         tags:
           - Languages
+        security: []
         parameters:
           - name: code
             in: path
@@ -103,6 +94,7 @@ def createLanguageBlueprint(languageService: LanguageService) -> Blueprint:
         return jsonify(language.toDict()), 200
 
     @blueprint.post("")
+    @requireRole(UserRole.ADMIN,UserRole.MANAGER)
     def createLanguage():
         """
         Créer une langue.
@@ -131,12 +123,11 @@ def createLanguageBlueprint(languageService: LanguageService) -> Blueprint:
             schema:
               $ref: '#/definitions/Error'
         """
-        language = languageService.createLanguage(
-            _toLanguageDTO(request.get_json(silent=True))
-        )
+        language = languageService.createLanguage(request.get_json(silent=True))
         return jsonify(language.toDict()), 201
 
     @blueprint.put("/<int:idLanguage>")
+    @requireRole(UserRole.ADMIN,UserRole.MANAGER)
     def updateLanguage(idLanguage: int):
         """
         Remplacer une langue existante.
@@ -170,15 +161,13 @@ def createLanguageBlueprint(languageService: LanguageService) -> Blueprint:
             schema:
               $ref: '#/definitions/Error'
         """
-        data = request.get_json(silent=True)
-        if isinstance(data, dict) and "idLanguage" in data and data["idLanguage"] != idLanguage:
-            raise InvalidRequestError("idLanguage in the URL and in the body must match")
-        language = _toLanguageDTO(data)
-        language.idLanguage = idLanguage
-        updatedLanguage = languageService.updateLanguage(language)
+        updatedLanguage = languageService.updateLanguage(
+            idLanguage, request.get_json(silent=True)
+        )
         return jsonify(updatedLanguage.toDict()), 200
 
     @blueprint.delete("/<int:idLanguage>")
+    @requireRole(UserRole.ADMIN,UserRole.MANAGER)
     def deleteLanguage(idLanguage: int):
         """
         Supprimer une langue.

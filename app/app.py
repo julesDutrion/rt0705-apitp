@@ -1,26 +1,30 @@
 """Racine de composition : assemble les dépendances et crée l'application Flask."""
 
 import os
+from typing import Optional
 
 from flask import Flask
 from flasgger import Swagger
 from pymongo import MongoClient
+from pymongo.database import Database
 
 from .config.database import database as DATABASE_NAME
 from .config.database import uri as MONGO_URI
 
 from .controllers import (
     createActorBlueprint,
+    createAuthBlueprint,
     createClassificationBlueprint,
     createDirectorBlueprint,
     createFilmBlueprint,
     createGenreBlueprint,
     createLanguageBlueprint,
+    createLoanBlueprint,
     createSupportBlueprint,
     createSupportTypeBlueprint,
+    createUserBlueprint,
 )
 
-'''Listes des daos'''
 from .dao import (
     ActorDAO,
     ClassificationDAO,
@@ -28,11 +32,12 @@ from .dao import (
     FilmDAO,
     GenreDAO,
     LanguageDAO,
+    LoanDAO,
     SupportDAO,
     SupportTypeDAO,
+    UserDAO,
 )
 
-'''Listes des services'''
 from .services import (
     ActorService,
     ClassificationService,
@@ -40,13 +45,23 @@ from .services import (
     FilmService,
     GenreService,
     LanguageService,
+    LoanService,
     SupportService,
     SupportTypeService,
+    UserService,
+    AuthService
 )
 
 from .ErrorHandlers import registerErrorHandlers
 
-def createApp() -> Flask:
+
+def createApp(database: Optional[Database] = None) -> Flask:
+    """
+    Méthode qui crée l'application Flask et assemble ses dépendances.
+
+    :param database: Base MongoDB facultative à injecter.
+    :return: Application Flask configurée.
+    """
     app = Flask(__name__)
 
     # Documentation interactive de l'API (désactivable avec SWAGGER_ENABLED=false).
@@ -58,11 +73,110 @@ def createApp() -> Flask:
                 "description": "Documentation des endpoints de l'API de gestion de vidéothèque.",
                 "version": "1.0.0",
             },
+            "securityDefinitions": {
+                "Bearer": {
+                    "type": "apiKey",
+                    "name": "Authorization",
+                    "in": "header",
+                    "description": "Saisir « Bearer <JWT> ».",
+                },
+            },
+            "security": [{"Bearer": []}],
             "definitions": {
                 "Error": {
                     "type": "object",
                     "properties": {
                         "error": {"type": "string", "example": "Resource not found"}
+                    },
+                },
+                "User": {
+                    "type": "object",
+                    "required": ["idUser", "role", "login", "email", "birthDate", "age"],
+                    "properties": {
+                        "idUser": {"type": "integer", "example": 1},
+                        "role": {
+                            "type": "string",
+                            "enum": ["consulteur", "manager", "adminstrateur"],
+                            "example": "consulteur",
+                        },
+                        "login": {"type": "string", "example": "jules"},
+                        "email": {"type": "string", "format": "email", "example": "jules@example.com"},
+                        "birthDate": {"type": "string", "format": "date", "example": "2000-01-15"},
+                        "age": {"type": "integer", "example": 26},
+                    },
+                },
+                "UserInput": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["login", "email", "password", "confirmPassword", "birthDate"],
+                    "properties": {
+                        "login": {"type": "string", "example": "jules"},
+                        "email": {"type": "string", "format": "email", "example": "jules@example.com"},
+                        "password": {
+                            "type": "string",
+                            "format": "password",
+                            "example": "StrongPass1!",
+                            "description": "Au moins 12 caractères avec une minuscule, une majuscule, un chiffre et un symbole.",
+                        },
+                        "confirmPassword": {
+                            "type": "string",
+                            "format": "password",
+                            "example": "StrongPass1!",
+                            "description": "Doit être strictement identique au mot de passe.",
+                        },
+                        "birthDate": {"type": "string", "format": "date", "example": "2000-01-15"},
+                    },
+                },
+                "UserUpdateInput": {
+                    "type": "object",
+                    "description": "Champs personnels modifiables uniquement. idUser, s'il est fourni, doit correspondre à l'identifiant du chemin. Le champ role est interdit.",
+                    "additionalProperties": False,
+                    "properties": {
+                        "idUser": {"type": "integer", "example": 1},
+                        "login": {"type": "string", "example": "jules"},
+                        "email": {"type": "string", "format": "email", "example": "jules@example.com"},
+                        "password": {
+                            "type": "string",
+                            "format": "password",
+                            "example": "StrongPass1!",
+                            "description": "Optionnel; mêmes exigences que lors de la création.",
+                        },
+                        "birthDate": {"type": "string", "format": "date", "example": "2000-01-15"},
+                    },
+                },
+                "UserRoleInput": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["role"],
+                    "properties": {
+                        "role": {
+                            "type": "string",
+                            "enum": ["consulteur", "manager", "adminstrateur"],
+                            "example": "manager",
+                        },
+                    },
+                },
+                "LoginInput": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["login", "password"],
+                    "properties": {
+                        "login": {"type": "string", "example": "jules"},
+                        "password": {
+                            "type": "string",
+                            "format": "password",
+                            "example": "StrongPass1!",
+                        },
+                    },
+                },
+                "LoginResponse": {
+                    "type": "object",
+                    "required": ["accessToken", "tokenType", "expiresIn", "user"],
+                    "properties": {
+                        "accessToken": {"type": "string", "example": "eyJ..."},
+                        "tokenType": {"type": "string", "enum": ["Bearer"]},
+                        "expiresIn": {"type": "integer", "example": 3600},
+                        "user": {"$ref": "#/definitions/User"},
                     },
                 },
                 "Classification": {
@@ -149,7 +263,12 @@ def createApp() -> Flask:
                 "Support": {
                     "type": "object",
                     "description": "Un exemplaire physique ou un accès numérique associé à un film.",
-                    "required": ["idSupport", "idFilm", "idSupportType"],
+                    "required": [
+                        "idSupport",
+                        "idFilm",
+                        "idSupportType",
+                        "isAvailable",
+                    ],
                     "properties": {
                         "idSupport": {"type": "integer", "example": 1},
                         "idFilm": {"type": "string", "example": "film-001"},
@@ -165,6 +284,11 @@ def createApp() -> Flask:
                             "description": "URL HTTP(S), présente pour un type digital.",
                         },
                         "supportType": {"$ref": "#/definitions/SupportType"},
+                        "isAvailable": {
+                            "type": "boolean",
+                            "x-nullable": True,
+                            "description": "Disponibilité calculée pour un support physique; null pour un support numérique.",
+                        },
                     },
                 },
                 "SupportInput": {
@@ -183,6 +307,70 @@ def createApp() -> Flask:
                             "type": "string",
                             "example": "https://example.com/video.mp4",
                             "description": "URL HTTP(S), obligatoire pour digital; interdite pour physical.",
+                        },
+                    },
+                },
+                "Loan": {
+                    "type": "object",
+                    "description": "L'état est calculé à la lecture; aucune notification ou tâche périodique n'est nécessaire.",
+                    "required": [
+                        "idLoan",
+                        "idUser",
+                        "idPhysicalSupport",
+                        "startDate",
+                        "expectedReturnDate",
+                        "actualReturnDate",
+                        "status",
+                        "statusLabel",
+                        "supportType",
+                    ],
+                    "properties": {
+                        "idLoan": {"type": "integer", "example": 1},
+                        "idUser": {"type": "integer", "example": 3},
+                        "idPhysicalSupport": {"type": "integer", "example": 12},
+                        "startDate": {
+                            "type": "string",
+                            "format": "date-time",
+                            "example": "2026-11-27T18:00:00+00:00",
+                        },
+                        "expectedReturnDate": {
+                            "type": "string",
+                            "format": "date-time",
+                            "example": "2026-12-27T18:00:00+00:00",
+                            "description": "Calculée 30 jours après startDate (règle LOAN_DURATION_DAYS).",
+                        },
+                        "actualReturnDate": {
+                            "type": "string",
+                            "format": "date-time",
+                            "x-nullable": True,
+                            "example": None,
+                        },
+                        "status": {
+                            "type": "string",
+                            "enum": ["IN_PROGRESS", "OVERDUE", "RETURNED"],
+                            "example": "IN_PROGRESS",
+                        },
+                        "statusLabel": {
+                            "type": "string",
+                            "enum": ["En cours", "En retard", "Retourné"],
+                            "example": "En cours",
+                            "description": "Libellé français du statut.",
+                        },
+                        "supportType": {
+                            "$ref": "#/definitions/SupportType",
+                            "description": "Type du support physique emprunté.",
+                        },
+                    },
+                },
+                "LoanInput": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["idPhysicalSupport"],
+                    "properties": {
+                        "idPhysicalSupport": {
+                            "type": "integer",
+                            "example": 12,
+                            "description": "Identifiant du support physique à emprunter.",
                         },
                     },
                 },
@@ -292,7 +480,8 @@ def createApp() -> Flask:
                 },
             },
         })
-    database = MongoClient(MONGO_URI)[DATABASE_NAME]
+    if database is None:
+        database = MongoClient(MONGO_URI)[DATABASE_NAME]
 
     # DAOs
     directorDAO = DirectorDAO(database)
@@ -303,17 +492,33 @@ def createApp() -> Flask:
     filmDAO = FilmDAO(database)
     supportDAO = SupportDAO(database)
     supportTypeDAO = SupportTypeDAO(database)
+    userDAO = UserDAO(database)
+    loanDAO = LoanDAO(database)
 
     # Services
+    authService = AuthService(userDAO)
+    app.extensions["authService"] = authService
     directorService = DirectorService(directorDAO)
     actorService = ActorService(actorDAO)
     genreService = GenreService(genreDAO)
     languageService = LanguageService(languageDAO)
     classificationService = ClassificationService(classificationDAO)
-    supportService = SupportService(supportDAO, filmDAO, supportTypeDAO)
+    supportService = SupportService(
+        supportDAO, filmDAO, supportTypeDAO, loanDAO
+    )
     supportTypeService = SupportTypeService(supportTypeDAO, supportDAO)
+    userService = UserService(userDAO)
     filmService = FilmService(
-        filmDAO, directorDAO, genreDAO, languageDAO, classificationDAO, supportDAO
+        filmDAO,
+        directorDAO,
+        genreDAO,
+        languageDAO,
+        classificationDAO,
+        supportDAO,
+        userDAO,
+    )
+    loanService = LoanService(
+        loanDAO, userDAO, supportDAO, filmService
     )
 
     # Controllers
@@ -325,6 +530,9 @@ def createApp() -> Flask:
     app.register_blueprint(createFilmBlueprint(filmService))
     app.register_blueprint(createSupportBlueprint(supportService))
     app.register_blueprint(createSupportTypeBlueprint(supportTypeService))
+    app.register_blueprint(createLoanBlueprint(loanService))
+    app.register_blueprint(createUserBlueprint(userService))
+    app.register_blueprint(createAuthBlueprint(authService))
 
     registerErrorHandlers(app)
     return app
