@@ -62,3 +62,14 @@ jobs:
           tags: |
             ghcr.io/julesdutrion/rt0705-apitp:latest
             ghcr.io/julesdutrion/rt0705-apitp:${{ github.sha }}
+
+  deploy:
+    needs: build-and-push
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, X64]
+
+    steps:
+      - name: Deploy API on Docker Swarm
+        run: |
+          export API_IMAGE="ghcr.io/julesdutrion/rt0705-apitp:${GITHUB_SHA}"
+          ~/videotheque-deploy/deploy.sh
