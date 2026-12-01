@@ -59,4 +59,6 @@ jobs:
           context: ./app
           file: ./app/Dockerfile
           push: true
-          tags: ghcr.io/julesdutrion/rt0705-apitp:${{ github.sha }}
+          tags: |
+            ghcr.io/julesdutrion/rt0705-apitp:latest
+            ghcr.io/julesdutrion/rt0705-apitp:${{ github.sha }}
